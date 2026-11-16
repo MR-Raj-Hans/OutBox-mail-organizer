@@ -1,0 +1,102 @@
+services:
+  mongo:
+    image: mirror.gcr.io/library/mongo:7
+    restart: unless-stopped
+    command: ["mongod", "--bind_ip_all"]
+    ports: ["127.0.0.1:27018:27017"]
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+  redis:
+    image: mirror.gcr.io/library/redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  api:
+    build: ./backend
+    restart: unless-stopped
+    ports: ["127.0.0.1:4000:4000"]
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      TZ: Asia/Kolkata
+      PORT: 4000
+      FRONTEND_ORIGIN: ${DOCKER_FRONTEND_ORIGIN:-http://localhost:8080}
+      JWT_SECRET: ${JWT_SECRET:-local-compose-secret-change-before-deploying}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}
+      MONGODB_URI: ${DOCKER_MONGODB_URI:-mongodb://mongo:27017/outbox_mail_organizer}
+      REDIS_URL: ${DOCKER_REDIS_URL:-redis://redis:6379}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      EMAIL_FROM: ${EMAIL_FROM:-Outbox Labs <no-reply@outboxlabs.test>}
+      EMAIL_MAX_PER_MINUTE: ${EMAIL_MAX_PER_MINUTE:-30}
+      EMAIL_WORKER_CONCURRENCY: ${EMAIL_WORKER_CONCURRENCY:-5}
+      EMAIL_MAX_ATTEMPTS: ${EMAIL_MAX_ATTEMPTS:-5}
+      EMAIL_RETRY_DELAY_MS: ${EMAIL_RETRY_DELAY_MS:-5000}
+      EMAIL_RECONCILE_INTERVAL_MS: ${EMAIL_RECONCILE_INTERVAL_MS:-30000}
+      EMAIL_PROCESSING_STALE_MS: ${EMAIL_PROCESSING_STALE_MS:-900000}
+      AUTH_RATE_LIMIT_WINDOW_MS: ${AUTH_RATE_LIMIT_WINDOW_MS:-900000}
+      AUTH_RATE_LIMIT_MAX: ${AUTH_RATE_LIMIT_MAX:-30}
+      API_RATE_LIMIT_WINDOW_MS: ${API_RATE_LIMIT_WINDOW_MS:-60000}
+      API_RATE_LIMIT_MAX: ${API_RATE_LIMIT_MAX:-120}
+      SCHEDULE_RATE_LIMIT_WINDOW_MS: ${SCHEDULE_RATE_LIMIT_WINDOW_MS:-60000}
+      SCHEDULE_RATE_LIMIT_MAX: ${SCHEDULE_RATE_LIMIT_MAX:-20}
+    depends_on:
+      mongo: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  worker:
+    build: ./backend
+    command: ["npm", "run", "worker"]
+    restart: unless-stopped
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      TZ: Asia/Kolkata
+      JWT_SECRET: ${JWT_SECRET:-local-compose-secret-change-before-deploying}
+      MONGODB_URI: ${DOCKER_MONGODB_URI:-mongodb://mongo:27017/outbox_mail_organizer}
+      REDIS_URL: ${DOCKER_REDIS_URL:-redis://redis:6379}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      EMAIL_FROM: ${EMAIL_FROM:-Outbox Labs <no-reply@outboxlabs.test>}
+      EMAIL_MAX_PER_MINUTE: ${EMAIL_MAX_PER_MINUTE:-30}
+      EMAIL_WORKER_CONCURRENCY: ${EMAIL_WORKER_CONCURRENCY:-5}
+      EMAIL_MAX_ATTEMPTS: ${EMAIL_MAX_ATTEMPTS:-5}
+      EMAIL_RETRY_DELAY_MS: ${EMAIL_RETRY_DELAY_MS:-5000}
+      EMAIL_RECONCILE_INTERVAL_MS: ${EMAIL_RECONCILE_INTERVAL_MS:-30000}
+      EMAIL_PROCESSING_STALE_MS: ${EMAIL_PROCESSING_STALE_MS:-900000}
+    depends_on:
+      mongo: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    ports: ["8080:80"]
+    depends_on:
+      api: { condition: service_healthy }
+
+volumes:
+  mongo_data:
+  redis_data:
