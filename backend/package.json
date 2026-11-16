@@ -8,6 +8,7 @@
     "dev": "node --watch src/server.js",
     "dev:worker": "node --watch src/workers/emailWorker.js",
     "start": "node src/server.js",
+    "start:railway": "node src/railwaySupervisor.js",
     "worker": "node src/workers/emailWorker.js",
     "test": "node --test"
   },
