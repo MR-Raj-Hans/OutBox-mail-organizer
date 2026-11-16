@@ -9,6 +9,7 @@ const children = [
 
 let shuttingDown = false;
 let exitCode = 0;
+let forceExit;
 
 const exits = children.map((child) => new Promise((resolve) => {
   child.once('exit', (code) => resolve(code ?? 1));
@@ -22,6 +23,13 @@ function stopChildren(signal, code = 0) {
   if (shuttingDown) return;
   shuttingDown = true;
   exitCode = code;
+  forceExit = setTimeout(() => {
+    for (const child of children) {
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    }
+    process.exit(1);
+  }, 12000);
+  forceExit.unref();
   for (const child of children) {
     if (child.exitCode === null && child.signalCode === null) child.kill(signal);
   }
@@ -37,14 +45,6 @@ for (const child of children) {
 process.on('SIGINT', () => stopChildren('SIGINT'));
 process.on('SIGTERM', () => stopChildren('SIGTERM'));
 
-const forceExit = setTimeout(() => {
-  for (const child of children) {
-    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-  }
-  process.exit(1);
-}, 12000);
-forceExit.unref();
-
 await Promise.all(exits);
-clearTimeout(forceExit);
+if (forceExit) clearTimeout(forceExit);
 process.exit(exitCode);
